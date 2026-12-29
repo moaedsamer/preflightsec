@@ -454,6 +454,23 @@ class ReportTests(unittest.TestCase):
             self.assertNotIn(bad, page)
 
 
+    def test_rails_csrf_and_html_safe(self):
+        bad = scan_files({
+            "app/controllers/webhooks_controller.rb": "class WebhooksController < ApplicationController\n  skip_before_action :verify_authenticity_token\nend\n",
+            "app/helpers/posts_helper.rb": "def render_bio(user)\n  user.bio.html_safe\nend\n",
+            "app/views/posts/show.html.erb": "<div><%= @post.body.html_safe %></div>\n",
+        })
+        self.assertEqual({f.rule_id for f in bad.findings}, {"csrf-off", "raw-html"})
+        raw_html_locations = {f.location for f in bad.findings if f.rule_id == "raw-html"}
+        self.assertEqual(raw_html_locations, {"app/helpers/posts_helper.rb:2", "app/views/posts/show.html.erb:1"})
+
+        safe = scan_files({
+            "app/controllers/posts_controller.rb": "class PostsController < ApplicationController\n  before_action :verify_authenticity_token\n  skip_before_action :authenticate_user!\nend\n",
+            "app/helpers/safe_helper.rb": 'def line_break\n  "<br>".html_safe\nend\n',
+            "app/views/posts/safe.html.erb": "<div><%= @post.body %></div>\n",
+        })
+        self.assertEqual({f.rule_id for f in safe.findings}, set())
+
     def test_every_rule_has_guidance(self):
         self.assertEqual(set(GUIDANCE), set(RULES))
 
