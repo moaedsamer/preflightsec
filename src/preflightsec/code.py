@@ -21,7 +21,7 @@ SKIP_DIRS = {"node_modules", ".git", ".next", ".nuxt", ".svelte-kit", ".vercel",
              "venv", ".venv", "env", "__pycache__", "vendor", "coverage", ".turbo", ".cache", "site-packages", "target"}
 JS = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro"}
 PY = {".py"}
-TEXT = JS | PY | {".html", ".json", ".yml", ".yaml", ".toml", ".sql", ".rules", ".md", ".txt", ".sh", ".php", ".rb", ".erb",
+TEXT = JS | PY | {".html", ".jinja", ".jinja2", ".j2", ".json", ".yml", ".yaml", ".toml", ".sql", ".rules", ".md", ".txt", ".sh", ".php", ".rb", ".erb",
                   ".go", ".java", ".cs", ".ini", ".cfg", ".conf", ".xml", ".pem", ".key", ".ipynb"}
 LOCKFILES = {"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"}
 MAX_FILE = 1_500_000
@@ -47,18 +47,20 @@ _LINE_RULES: list[tuple[str, set[str], re.Pattern[str]]] = [
         # `sql`...`` tagged templates are parameterised, so only plain strings passed to a query call count.
         ("sql-injection", JS, r"\.(?:query|execute|raw|\$queryRawUnsafe|\$executeRawUnsafe|unsafe)\(\s*(?:`[^`]*\b(?:select|insert|update|delete)\b[^`]*\$\{|[\"'][^\"'\n]*\b(?:select|insert|update|delete)\b[^\n]*[\"']\s*\+)", re.I),
         ("sql-injection", PY, r"\.(?:execute|executemany|raw|text)\(\s*(?:f[\"']{1,3}[^\n]*\b(?:select|insert|update|delete)\b[^\n]*\{|[\"'][^\n]*\b(?:select|insert|update|delete)\b[^\n]*[\"']\s*(?:%\s*[\w(]|\+|\.format\())", re.I),
+        ("sql-injection", {".go"}, r"\.(?:Query|QueryRow|Exec)(?:Context)?\(\s*(?:[^,\n]+,\s*)?(?:fmt\.Sprintf\(\s*[\"`][^\n]*\b(?:select|insert|update|delete)\b|[\"`][^\n]*\b(?:select|insert|update|delete)\b[^\"`\n]*[\"`]\s*\+)", re.I),
         ("command-injection", JS, r"\b(?:exec|execSync)\(\s*(?:`[^`]*\$\{|[\"'][^\"'\n]*[\"']\s*\+)", 0),
         ("command-injection", PY, r"\bos\.(?:system|popen)\(\s*(?:f[\"']|[^\"'\s)])|\bsubprocess\.\w+\([^\n]*shell\s*=\s*True", 0),
         ("code-eval", JS, r"(?<![\w.$])eval\(\s*[^)\s]|\bnew Function\(", 0),
         ("code-eval", PY, r"(?<![\w.])(?:eval|exec)\(\s*[^\"')\s]", 0),
         ("raw-html", JS | {".html"}, r"dangerouslySetInnerHTML|\bv-html\s*=|\{@html\s|\.(?:inner|outer)HTML\s*\+?=\s*(?![\"'][^\"'\n]*[\"']\s*;?\s*$)[^=\s]", re.M),
+        ("raw-html", {".html", ".jinja", ".jinja2", ".j2"}, r"\{\{(?![^}\n]*\|\s*tojson\b)[^}\n]*\|\s*safe\b[^}\n]*\}\}", 0),
         ("raw-html", PY, r"\bmark_safe\(\s*[^\"')\s]", 0),
         ("raw-html", {".rb", ".erb"}, r"\.html_safe\b", 0),
         ("unsafe-deserialize", PY, r"\bpickle\.loads?\(|\byaml\.load\((?![^\n]*Safe)", 0),
         ("tls-off", JS, r"rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED[\"'\]]*\s*=\s*[\"']?0", 0),
         ("tls-off", PY, r"\bverify\s*=\s*False", 0),
-        ("weak-password-hash", JS, r"createHash\(\s*[\"'](?:md5|sha1|sha256)[\"']\s*\)[^\n;]*passw", re.I),
-        ("weak-password-hash", PY, r"hashlib\.(?:md5|sha1|sha256)\([^\n]*passw", re.I),
+        ("weak-password-hash", JS, r"createHash\(\s*[\"'](?:md5|sha1|sha256)[\"']\s*\)[^\n;]*passw|\bbcrypt(?:js)?\.(?:hash(?:Sync)?\([^,\n]+,\s*|genSalt(?:Sync)?\(\s*)0?[1-9]\b", re.I),
+        ("weak-password-hash", PY, r"hashlib\.(?:md5|sha1|sha256)\([^\n]*passw|\bbcrypt\.gensalt\(\s*(?:rounds\s*=\s*)?0?[1-9]\b", re.I),
         ("jwt-unverified", JS, r"\bjwt\.decode\(|algorithms?\s*:\s*\[?\s*[\"']none[\"']", re.I),
         ("jwt-unverified", PY, r"verify_signature[\"']?\s*:\s*False", 0),
         ("weak-jwt-secret", JS, r"\bjwt\.(?:sign|verify)\([^\n]*,\s*[\"'][^\"'\n]+[\"']|(?:JWT|AUTH|SESSION)_?SECRET\s*(?:\|\||\?\?)\s*[\"'][^\"'\n]+[\"']", 0),
@@ -297,7 +299,7 @@ class CodeScanner:
         for folder, dirs, names in os.walk(self.root):
             dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
             for name in names:
-                if name not in LOCKFILES | {"requirements.txt", "package.json", "poetry.lock", "uv.lock"}:
+                if name not in LOCKFILES | {"requirements.txt", "package.json", "poetry.lock", "uv.lock", "composer.lock"}:
                     continue
                 path = Path(folder, name)
                 relative = path.relative_to(self.root).as_posix()
@@ -445,4 +447,22 @@ def parse_lock(name: str, text: str) -> set[tuple[str, str, str]]:
     if name in ("poetry.lock", "uv.lock"):
         return {("PyPI", m[0], m[1]) for m in re.findall(
             r"^\[\[package\]\]\nname = \"([^\"]+)\"\nversion = \"([^\"]+)\"", text, re.M)}
+    if name == "composer.lock":
+        data = json.loads(text)
+        found: set[tuple[str, str, str]] = set()
+        for section in ("packages", "packages-dev"):
+            entries = data.get(section)
+            if not isinstance(entries, list):
+                continue
+            for item in entries:
+                if not isinstance(item, dict):
+                    continue
+                pkg = item.get("name")
+                version = item.get("version")
+                if not isinstance(pkg, str) or not isinstance(version, str):
+                    continue
+                version = version.lstrip("vV").strip()
+                if pkg and version and version[0].isdigit():
+                    found.add(("Packagist", pkg, version))
+        return found
     return {("PyPI", m[0], m[1]) for m in re.findall(r"^\s*([\w.-]+)(?:\[[^\]]*\])?\s*==\s*([\w.]+)", text, re.M)}
