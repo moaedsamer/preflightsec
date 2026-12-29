@@ -83,6 +83,26 @@ The command exits with code 1 when it finds a high or critical problem. Change t
 - run: preflightsec --code . -o report.md
 ```
 
+## Use it with pre-commit
+
+Catch leaked keys and high-severity issues before you commit them. Add this to `.pre-commit-config.yaml` in your project:
+
+```yaml
+repos:
+  - repo: https://github.com/roggzy/preflightsec
+    rev: v0.1.1
+    hooks:
+      - id: preflightsec
+```
+
+Then install the hook once:
+
+```
+pre-commit install
+```
+
+The hook runs `preflightsec --code . --offline`. You can pass extra flags with `args` (for example `args: ["--fail-on", "critical"]` or `args: ["--ignore", "RULE"]`), and you may want to add `preflight-report.html` to `.gitignore`.
+
 ## Handle a false alarm
 
 Put `preflight-ignore` in a comment on the same line or the line above, with the reason:

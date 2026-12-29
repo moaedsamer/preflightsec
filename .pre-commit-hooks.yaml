@@ -1,0 +1,6 @@
+- id: preflightsec
+  name: preflightsec
+  description: Scan source code offline for leaked keys and security issues before committing
+  entry: preflightsec --code . --offline
+  language: python
+  pass_filenames: false
