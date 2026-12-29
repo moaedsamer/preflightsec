@@ -86,7 +86,7 @@ Catch leaked keys and high-severity issues before you commit them. Add this to `
 ```yaml
 repos:
   - repo: https://github.com/roggzy/preflightsec
-    rev: main
+    rev: v0.1.1
     hooks:
       - id: preflightsec
 ```
