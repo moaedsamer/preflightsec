@@ -469,6 +469,21 @@ class CodeTests(unittest.TestCase):
                 "packages": [{"name": "laravel/framework", "version": "v11.0.0"}],
             }), "utf-8")
             self.assertEqual(CodeScanner(folder, offline=True)._packages(), {("Packagist", "laravel/framework", "11.0.0")})
+        self.assertEqual(parse_lock("Pipfile.lock", json.dumps({
+            "_meta": {"hash": {"sha256": "abc"}},
+            "default": {
+                "flask": {"version": "==2.0.1"},
+                "local-pkg": {"path": "./local", "editable": True},
+            },
+            "develop": {
+                "pytest": {"version": "==8.3.0"},
+            },
+        })), {("PyPI", "flask", "2.0.1"), ("PyPI", "pytest", "8.3.0")})
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "Pipfile.lock").write_text(json.dumps({
+                "default": {"flask": {"version": "==2.0.1"}},
+            }), "utf-8")
+            self.assertEqual(CodeScanner(folder, offline=True)._packages(), {("PyPI", "flask", "2.0.1")})
 
 
 GIT = find_git(Path(__file__).resolve().parent)

@@ -299,7 +299,7 @@ class CodeScanner:
         for folder, dirs, names in os.walk(self.root):
             dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
             for name in names:
-                if name not in LOCKFILES | {"requirements.txt", "package.json", "poetry.lock", "uv.lock", "composer.lock"}:
+                if name not in LOCKFILES | {"requirements.txt", "package.json", "poetry.lock", "uv.lock", "composer.lock", "Pipfile.lock"}:
                     continue
                 path = Path(folder, name)
                 relative = path.relative_to(self.root).as_posix()
@@ -464,5 +464,21 @@ def parse_lock(name: str, text: str) -> set[tuple[str, str, str]]:
                 version = version.lstrip("vV").strip()
                 if pkg and version and version[0].isdigit():
                     found.add(("Packagist", pkg, version))
+        return found
+    if name == "Pipfile.lock":
+        data = json.loads(text)
+        found = set()
+        for section in ("default", "develop"):
+            entries = data.get(section)
+            if not isinstance(entries, dict):
+                continue
+            for pkg, item in entries.items():
+                if not isinstance(item, dict):
+                    continue
+                version = item.get("version")
+                if isinstance(version, str) and version.startswith("=="):
+                    pinned = version[2:].strip()
+                    if pinned:
+                        found.add(("PyPI", pkg, pinned))
         return found
     return {("PyPI", m[0], m[1]) for m in re.findall(r"^\s*([\w.-]+)(?:\[[^\]]*\])?\s*==\s*([\w.]+)", text, re.M)}
