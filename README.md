@@ -101,7 +101,9 @@ Then install the hook once:
 pre-commit install
 ```
 
-The hook runs `preflightsec --code . --offline`. You can pass extra flags with `args` (for example `args: ["--fail-on", "critical"]` or `args: ["--ignore", "RULE"]`), and you may want to add `preflight-report.html` to `.gitignore`.
+The hook runs `preflightsec --code . --offline`. You can pass extra flags with `args` (for example `args: ["--fail-on", "critical"]` or `args: ["--ignore", "RULE"]`).
+
+Add `preflight-report.html` to your `.gitignore` before you start. The hook rewrites this report each time it runs, so if the file is saved in git, your commit can be blocked even when no problems are found.
 
 ## Handle a false alarm
 
