@@ -21,7 +21,7 @@ SKIP_DIRS = {"node_modules", ".git", ".next", ".nuxt", ".svelte-kit", ".vercel",
              "venv", ".venv", "env", "__pycache__", "vendor", "coverage", ".turbo", ".cache", "site-packages", "target"}
 JS = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro"}
 PY = {".py"}
-TEXT = JS | PY | {".html", ".jinja", ".jinja2", ".j2", ".json", ".yml", ".yaml", ".toml", ".sql", ".rules", ".md", ".txt", ".sh", ".php", ".rb",
+TEXT = JS | PY | {".html", ".jinja", ".jinja2", ".j2", ".json", ".yml", ".yaml", ".toml", ".sql", ".rules", ".md", ".txt", ".sh", ".php", ".rb", ".erb",
                   ".go", ".java", ".cs", ".ini", ".cfg", ".conf", ".xml", ".pem", ".key", ".ipynb"}
 LOCKFILES = {"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"}
 MAX_FILE = 1_500_000
@@ -55,6 +55,7 @@ _LINE_RULES: list[tuple[str, set[str], re.Pattern[str]]] = [
         ("raw-html", JS | {".html"}, r"dangerouslySetInnerHTML|\bv-html\s*=|\{@html\s|\.(?:inner|outer)HTML\s*\+?=\s*(?![\"'][^\"'\n]*[\"']\s*;?\s*$)[^=\s]", re.M),
         ("raw-html", {".html", ".jinja", ".jinja2", ".j2"}, r"\{\{(?![^}\n]*\|\s*tojson\b)[^}\n]*\|\s*safe\b[^}\n]*\}\}", 0),
         ("raw-html", PY, r"\bmark_safe\(\s*[^\"')\s]", 0),
+        ("raw-html", {".rb", ".erb"}, r"\.html_safe\b", 0),
         ("unsafe-deserialize", PY, r"\bpickle\.loads?\(|\byaml\.load\((?![^\n]*Safe)", 0),
         ("tls-off", JS, r"rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED[\"'\]]*\s*=\s*[\"']?0", 0),
         ("tls-off", PY, r"\bverify\s*=\s*False", 0),
@@ -73,6 +74,7 @@ _LINE_RULES: list[tuple[str, set[str], re.Pattern[str]]] = [
         ("cookie-insecure-code", PY, r"\b(?:SESSION_COOKIE_(?:SECURE|HTTPONLY)|httponly)\s*=\s*False", 0),
         ("csrf-off", JS, r"\bcheckOrigin\s*:\s*false|\bcsrf\s*:\s*false|\bskipCSRFCheck\b|\bsameSite\s*:\s*[\"']none[\"']", re.I),
         ("csrf-off", PY, r"@csrf_exempt|WTF_CSRF_ENABLED\s*=\s*False|COOKIE_SAMESITE\s*=\s*[\"']None[\"']", 0),
+        ("csrf-off", {".rb"}, r"\bskip_before_action\s+:verify_authenticity_token\b", 0),
         ("prod-settings", JS, r"\b(?:productionBrowserSourceMaps|ignoreBuildErrors)\s*:\s*true", 0),
         ("prod-settings", PY, r"\bALLOWED_HOSTS\s*=\s*\[\s*[\"']\*", 0),
         ("debug-on", PY, r"^\s*DEBUG\s*=\s*True\b|\.run\([^\n]*debug\s*=\s*True", re.M),

@@ -429,6 +429,19 @@ class CodeTests(unittest.TestCase):
     def test_ignore_comment(self):
         self.assertEqual(scan_files({"a.js": "// preflight-ignore: input is a constant\neval(x)"}).findings, [])
 
+    def test_rails_checks(self):
+        found = scan_files({
+            "app/controllers/posts_controller.rb": "class PostsController < ApplicationController\n  skip_before_action :verify_authenticity_token\nend\n",
+            "app/views/posts/show.html.erb": "<%= @post.body.html_safe %>\n",
+        })
+        self.assertEqual(sorted(rules(found)), ["csrf-off", "raw-html"])
+
+        safe = scan_files({
+            "app/controllers/safe_controller.rb": "class SafeController < ApplicationController\n  skip_before_action :authenticate_user!\n  before_action :verify_authenticity_token\nend\n",
+            "app/views/posts/safe.html.erb": "<%= ERB::Util.html_escape(@post.body) %>\n",
+        })
+        self.assertEqual(safe.findings, [])
+
     def test_lock_files(self):
         want = {("npm", "@a/b", "1.2.3"), ("npm", "c", "4.5.6")}
         self.assertEqual(parse_lock("package-lock.json", json.dumps({"packages": {
