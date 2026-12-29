@@ -310,6 +310,63 @@ class CodeTests(unittest.TestCase):
         })
         self.assertEqual([(f.rule_id, f.location) for f in result.findings], [])
 
+    def test_go_sql_injection(self):
+        for files in (
+            {"main.go": 'db.Query(fmt.Sprintf("SELECT * FROM users WHERE id = %s", id))'},
+            {"main.go": 'db.QueryRowContext(ctx, fmt.Sprintf("SELECT name FROM users WHERE id = %d", id))'},
+            {"main.go": 'db.Exec(fmt.Sprintf("DELETE FROM sessions WHERE token = \'%s\'", tok))'},
+            {"main.go": 'db.Query("SELECT * FROM users WHERE id = " + id)'},
+        ):
+            with self.subTest(bad=files):
+                self.assertIn("sql-injection", rules(scan_files(files)))
+        for files in (
+            {"main.go": 'db.Query("SELECT * FROM users WHERE id = $1", id)'},
+            {"main.go": 'db.QueryRowContext(ctx, "SELECT name FROM users WHERE id = ?", id)'},
+            {"main.go": 'db.Exec("DELETE FROM sessions WHERE id = $1", id)'},
+            {"main.go": 'msg := fmt.Sprintf("selected user %s", name)'},
+        ):
+            with self.subTest(safe=files):
+                self.assertNotIn("sql-injection", rules(scan_files(files)))
+    def test_template_safe_filter(self):
+        for files in (
+            {"page.html": "<p>{{ comment|safe }}</p>"},
+            {"page.html": "<p>{{ comment | safe }}</p>"},
+            {"page.jinja2": "<div>{{ bio|truncate(80)|safe }}</div>"},
+            {"mail.j2": "{{ html_body|safe }}"},
+        ):
+            with self.subTest(bad=files):
+                self.assertIn("raw-html", rules(scan_files(files)))
+        for files in (
+            {"page.html": "<script>const data = {{ data|tojson|safe }};</script>"},
+            {"page.html": "<script>const data = {{ data | tojson | safe }};</script>"},
+            {"page.html": "<p>{{ comment }}</p>"},
+            {"page.html": "<p>{{ safe_label }}</p>"},
+            {"page.jinja2": "<p>{{ text|safety }}</p>"},
+        ):
+            with self.subTest(safe=files):
+                self.assertNotIn("raw-html", rules(scan_files(files)))
+    def test_bcrypt_low_rounds(self):
+        for files in (
+            {"a.js": "await bcrypt.hash(password, 4)"},
+            {"a.js": "bcrypt.hashSync(password, 9)"},
+            {"a.js": "bcryptjs.genSalt(8)"},
+            {"a.py": "bcrypt.gensalt(4)"},
+            {"a.py": "bcrypt.gensalt(rounds=8)"},
+        ):
+            with self.subTest(bad=files):
+                self.assertIn("weak-password-hash", rules(scan_files(files)))
+        for files in (
+            {"a.js": "await bcrypt.hash(password, 10)"},
+            {"a.js": "bcrypt.hashSync(password, 12)"},
+            {"a.js": "bcrypt.genSalt(12)"},
+            {"a.js": "bcrypt.hash(password, salt)"},
+            {"a.py": "bcrypt.gensalt(12)"},
+            {"a.py": "bcrypt.gensalt(rounds=10)"},
+            {"a.py": "bcrypt.gensalt()"},
+        ):
+            with self.subTest(safe=files):
+                self.assertNotIn("weak-password-hash", rules(scan_files(files)))
+
     def test_careful_endpoints_are_clean(self):
         result = scan_files({
             "app/api/admin/users/route.ts":
@@ -372,6 +429,19 @@ class CodeTests(unittest.TestCase):
     def test_ignore_comment(self):
         self.assertEqual(scan_files({"a.js": "// preflight-ignore: input is a constant\neval(x)"}).findings, [])
 
+    def test_rails_checks(self):
+        found = scan_files({
+            "app/controllers/posts_controller.rb": "class PostsController < ApplicationController\n  skip_before_action :verify_authenticity_token\nend\n",
+            "app/views/posts/show.html.erb": "<%= @post.body.html_safe %>\n",
+        })
+        self.assertEqual(sorted(rules(found)), ["csrf-off", "raw-html"])
+
+        safe = scan_files({
+            "app/controllers/safe_controller.rb": "class SafeController < ApplicationController\n  skip_before_action :authenticate_user!\n  before_action :verify_authenticity_token\nend\n",
+            "app/views/posts/safe.html.erb": "<%= ERB::Util.html_escape(@post.body) %>\n",
+        })
+        self.assertEqual(safe.findings, [])
+
     def test_lock_files(self):
         want = {("npm", "@a/b", "1.2.3"), ("npm", "c", "4.5.6")}
         self.assertEqual(parse_lock("package-lock.json", json.dumps({"packages": {
@@ -380,6 +450,25 @@ class CodeTests(unittest.TestCase):
         self.assertEqual(parse_lock("pnpm-lock.yaml", "packages:\n\n  '@a/b@1.2.3':\n    x: 1\n  c@4.5.6(d@1.0.0):\n"), want)
         self.assertEqual(parse_lock("yarn.lock", '"@a/b@^1.0.0":\n  version "1.2.3"\n\nc@^4:\n  version "4.5.6"\n'), want)
         self.assertEqual(parse_lock("requirements.txt", "flask==2.0.1\nx>=1\n"), {("PyPI", "flask", "2.0.1")})
+        self.assertEqual(parse_lock("composer.lock", json.dumps({
+            "packages": [
+                {"name": "symfony/http-kernel", "version": "v6.4.1"},
+                {"name": "monolog/monolog", "version": "3.5.0"},
+                {"name": "acme/dev-pkg", "version": "dev-main"},
+            ],
+            "packages-dev": [
+                {"name": "phpunit/phpunit", "version": "10.5.0"},
+            ],
+        })), {
+            ("Packagist", "symfony/http-kernel", "6.4.1"),
+            ("Packagist", "monolog/monolog", "3.5.0"),
+            ("Packagist", "phpunit/phpunit", "10.5.0"),
+        })
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "composer.lock").write_text(json.dumps({
+                "packages": [{"name": "laravel/framework", "version": "v11.0.0"}],
+            }), "utf-8")
+            self.assertEqual(CodeScanner(folder, offline=True)._packages(), {("Packagist", "laravel/framework", "11.0.0")})
         self.assertEqual(parse_lock("Pipfile.lock", json.dumps({
             "_meta": {"hash": {"sha256": "abc"}},
             "default": {

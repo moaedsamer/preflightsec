@@ -2,7 +2,7 @@
 
 Thank you for helping. You do not need to be a security expert: false alarms you ran into, clearer wording and small new checks are all useful.
 
-New here? Pick an issue labelled [good first issue](https://github.com/roggzy/preflightsec/labels/good%20first%20issue) and comment that you are working on it.
+New here? Pick an issue labelled [enhancement](https://github.com/roggzy/preflightsec/labels/enhancement) and comment that you are working on it.
 
 ## Set up
 
